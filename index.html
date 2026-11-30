@@ -223,6 +223,7 @@ a.dl{display:inline-block;margin-top:10px;font:600 15px var(--body);color:var(--
       <div class="tag">Para adultos mayores</div>
       <h2>Activa a tu edad con Rosa</h2>
       <p>Fuerza, equilibrio y movilidad en casa, siempre con una silla o la pared como apoyo. Sin saltos y sin ejercicios en el piso. Ve a tu ritmo.</p>
+      <button class="soft" id="rosaHello" style="margin-top:10px">🔊 Escuchar a Rosa</button>
     </div>
   </section>
 
@@ -812,7 +813,7 @@ const coachLines = () => { const l = $("lang").value; if (coachId === "lati") re
 function renderCoaches(){
   try{ loadPack(coachId); }catch(e){}
   const box = $("coaches"); box.innerHTML = "";
-  for (const c of COACHES){
+  for (const c of COACHES.filter(c => seniorMode ? c.id === "rosa" : c.id !== "rosa")){
     const b = document.createElement("button"); b.className = "coach"; b.setAttribute("aria-pressed", c.id === coachId);
     b.innerHTML = COACH_IMG[c.id] ? `<img alt="">` : `<span class="ph">R</span>`;
     if (COACH_IMG[c.id]){ b.querySelector("img").src = COACH_IMG[c.id]; b.querySelector("img").alt = "Coach " + c.name; }
@@ -821,7 +822,7 @@ function renderCoaches(){
     b.onclick = () => { if (running) return; coachId = c.id; try{ localStorage.setItem("latifit-coach", c.id); }catch(e){} renderCoaches(); };
     box.appendChild(b);
   }
-  $("coachTag").textContent = "Coach " + C().name + ": " + C().tag.toLowerCase() + (coachId === "lati" ? "." : coachId === "rosa" ? ". En «Activa a tu edad» los ejercicios los demuestra Rosa; en los demás, Lati." : ". Los ejercicios los demuestra Lati.");
+  $("coachTag").textContent = "Coach " + C().name + ": " + C().tag.toLowerCase() + (coachId === "lati" ? "." : coachId === "rosa" ? ". Ella misma te muestra cada ejercicio." : ". Los ejercicios los demuestra Lati.");
 }
 function drawCoach(t, label){
   ctx.fillStyle = "#0d1715"; ctx.fillRect(0,0,W,H);
@@ -1681,7 +1682,7 @@ function setSpace(s){
     if (seniorMode){ zone = "senior"; exId = "r_sitstand"; routineId = null; if (groupN > 1) setGroup(1); pickCoach("rosa"); }
     else { zone = "legs"; exId = "squat"; routineId = null; if (coachId === "rosa") pickCoach("lati"); }
     try{ if (COACH_IMG.rosa) $("rosaImg").src = COACH_IMG.rosa; }catch(e){}
-    renderAll();
+    renderCoaches(); renderAll();
   }
   try{ localStorage.setItem("latifit-space", s); }catch(e){}
   if (s === "calm"){ try{ loadPack("sofi"); }catch(e){} renderCalm(); } else { stopSofi(); hideV2(); }
@@ -1689,6 +1690,13 @@ function setSpace(s){
 $("spTrain").onclick = () => setSpace("train");
 $("spCalm").onclick = () => setSpace("calm");
 $("spRosa").onclick = () => setSpace("rosa");
+$("rosaHello").onclick = () => {
+  if (running) return;
+  try{ loadPack("rosa"); }catch(e){}
+  const L = COACH_LINES.rosa[$("lang").value] || COACH_LINES.rosa.es;
+  const go = () => { if (coachId !== "rosa") pickCoach("rosa"); playSeq([{clip:"hello", text:L.in.join(" ")}]); };
+  if (PACK.rosa === null) setTimeout(go, 700); else go();
+};
 
 /* ---- voz de Sofi ---- */
 let sAudio = null;
@@ -2063,6 +2071,7 @@ function drawCalm(now){
 requestAnimationFrame(drawCalm);
 renderCalm();
 try{ const sp = localStorage.getItem("latifit-space"); if (sp === "calm" || sp === "rosa") setSpace(sp); }catch(e){}
+if (!seniorMode && coachId === "rosa"){ coachId = "lati"; try{ localStorage.setItem("latifit-coach","lati"); }catch(e){} }
 
 
 renderAll();
