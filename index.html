@@ -137,6 +137,13 @@ a.dl{display:inline-block;margin-top:10px;font:600 15px var(--body);color:var(--
 .spaces button{border:0;background:transparent;color:var(--ink);font:700 15px var(--body);padding:10px 16px;border-radius:10px;cursor:pointer;white-space:nowrap}
 #spTrain[aria-pressed="true"]{background:var(--coral);color:#fff}
 #spCalm[aria-pressed="true"]{background:var(--calm);color:#fff}
+#spRosa[aria-pressed="true"]{background:#9a5fa8;color:#fff}
+.rosahero{display:flex;gap:16px;align-items:center;background:linear-gradient(150deg,#f6eef8 0%,#fbf4ef 100%);border:1px solid var(--line);border-radius:22px;padding:16px;min-width:0}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .rosahero{background:linear-gradient(150deg,#251b2b 0%,#1d1915 100%)}}
+:root[data-theme="dark"] .rosahero{background:linear-gradient(150deg,#251b2b 0%,#1d1915 100%)}
+.rosahero img{width:96px;height:120px;object-fit:cover;object-position:top;border-radius:16px;flex:none}
+.rosahero h2{margin:2px 0 4px;font-size:24px}.rosahero p{margin:0;color:var(--mute,inherit);font-size:15px;line-height:1.45}
+@media (max-width:600px){.rosahero img{width:72px;height:92px}}
 .spaces button:disabled{cursor:not-allowed;opacity:.55}
 .calm{display:flex;flex-direction:column;gap:18px;min-width:0}
 .calmhero{background:var(--calmBg);border:1px solid var(--line);border-radius:22px;padding:18px;display:flex;gap:18px;align-items:center;min-width:0}
@@ -206,9 +213,18 @@ a.dl{display:inline-block;margin-top:10px;font:600 15px var(--body);color:var(--
   <nav class="spaces" role="group" aria-label="Espacio de la app">
     <button id="spTrain" aria-pressed="true">💪 Entrenar</button>
     <button id="spCalm" aria-pressed="false">🧘 Calma con Sofi</button>
+    <button id="spRosa" aria-pressed="false">🌸 Activa a tu edad</button>
   </nav>
 
   <div id="trainSpace" style="display:contents">
+  <section class="rosahero" id="rosaHero" hidden>
+    <img id="rosaImg" alt="Coach Rosa">
+    <div>
+      <div class="tag">Para adultos mayores</div>
+      <h2>Activa a tu edad con Rosa</h2>
+      <p>Fuerza, equilibrio y movilidad en casa, siempre con una silla o la pared como apoyo. Sin saltos y sin ejercicios en el piso. Ve a tu ritmo.</p>
+    </div>
+  </section>
 
   <section class="picker">
     <div class="tabs" role="group" aria-label="Elegir">
@@ -1016,14 +1032,14 @@ function runDemo(ex){
 }
 
 /* ================= Selección ================= */
-let view = "zones", zone = "legs", exId = "squat", routineId = null, mode = "cam", running = false;
+let view = "zones", zone = "legs", exId = "squat", routineId = null, mode = "cam", running = false, seniorMode = false;
 const curEx = () => byId[exId];
 const timedEx = ex => ex.type === "hold" || ex.type === "stretch";
 const voiceOnly = ex => ex.type === "stretch" || !!ex.voice;
 
 function renderZones(){
   $("zones").innerHTML = "";
-  for (const z of ZONES){
+  for (const z of ZONES.filter(z => seniorMode ? z.id === "senior" : z.id !== "senior")){
     const b = document.createElement("button"); b.textContent = `${z.icon} ${z.name}`; b.setAttribute("aria-pressed", z.id===zone);
     b.onclick = () => { if (running) return; zone = z.id; if (z.id === "senior") pickCoach("rosa"); const first = EX.find(e => e.zone===z.id && !e.soon); if (first) exId = first.id; renderAll(); };
     $("zones").appendChild(b);
@@ -1044,7 +1060,7 @@ function renderZones(){
 }
 function renderRoutines(){
   $("routines").innerHTML = "";
-  for (const r of ROUTINES){
+  for (const r of ROUTINES.filter(r => seniorMode ? r.coach === "rosa" : r.coach !== "rosa")){
     const b = document.createElement("button"); b.className = "rt"; b.setAttribute("aria-pressed", r.id===routineId);
     const items = r.steps.map(([id,n]) => { const e = byId[id]; const unit = e && timedEx(e) ? "s" : ""; return `<li>${e ? e.name : id} · ${n}${unit}${e && e.soon ? " (próximamente)" : ""}</li>`; }).join("");
     b.innerHTML = `<div class="meta">${r.zone.toUpperCase()} · ${routineMinutes(r)} MIN</div><h3></h3><ol>${items}</ol>${r.soon ? '<span class="soon">Próximamente</span>' : ""}`;
@@ -1500,7 +1516,7 @@ function restThenNext(){
   loopRAF = requestAnimationFrame(loop);
 }
 function lockControls(on){
-  try{ $("spCalm").disabled = on; }catch(e){}
+  try{ $("spCalm").disabled = on; $("spRosa").disabled = on; $("spTrain").disabled = on; }catch(e){}
   $("mCam").disabled = on || (view==="zones" && voiceOnly(curEx())); $("mFollow").disabled = on; $("goal").disabled = on;
   $("tabZones").disabled = $("tabRoutines").disabled = on;
   for (const k of [1,2,3]) $("g"+k).disabled = on; for (const k of [0,1,2]) $("gn"+k).disabled = on;
@@ -1658,13 +1674,21 @@ const mmss = s => { s = Math.max(0, Math.round(s)); return Math.floor(s/60) + ":
 /* ---- espacios ---- */
 function setSpace(s){
   if (running || calm.on) return;
-  $("spTrain").setAttribute("aria-pressed", s === "train"); $("spCalm").setAttribute("aria-pressed", s === "calm");
-  $("trainSpace").hidden = s !== "train"; $("calmSpace").hidden = s !== "calm";
+  $("spTrain").setAttribute("aria-pressed", s === "train"); $("spCalm").setAttribute("aria-pressed", s === "calm"); $("spRosa").setAttribute("aria-pressed", s === "rosa");
+  $("trainSpace").hidden = s === "calm"; $("calmSpace").hidden = s !== "calm";
+  const wasSenior = seniorMode; seniorMode = s === "rosa"; $("rosaHero").hidden = !seniorMode;
+  if (s !== "calm" && wasSenior !== seniorMode){
+    if (seniorMode){ zone = "senior"; exId = "r_sitstand"; routineId = null; if (groupN > 1) setGroup(1); pickCoach("rosa"); }
+    else { zone = "legs"; exId = "squat"; routineId = null; if (coachId === "rosa") pickCoach("lati"); }
+    try{ if (COACH_IMG.rosa) $("rosaImg").src = COACH_IMG.rosa; }catch(e){}
+    renderAll();
+  }
   try{ localStorage.setItem("latifit-space", s); }catch(e){}
   if (s === "calm"){ try{ loadPack("sofi"); }catch(e){} renderCalm(); } else { stopSofi(); hideV2(); }
 }
 $("spTrain").onclick = () => setSpace("train");
 $("spCalm").onclick = () => setSpace("calm");
+$("spRosa").onclick = () => setSpace("rosa");
 
 /* ---- voz de Sofi ---- */
 let sAudio = null;
@@ -2038,7 +2062,7 @@ function drawCalm(now){
 }
 requestAnimationFrame(drawCalm);
 renderCalm();
-try{ if (localStorage.getItem("latifit-space") === "calm") setSpace("calm"); }catch(e){}
+try{ const sp = localStorage.getItem("latifit-space"); if (sp === "calm" || sp === "rosa") setSpace(sp); }catch(e){}
 
 
 renderAll();
