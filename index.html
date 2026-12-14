@@ -1645,11 +1645,20 @@ function finishSession(early){
   const score = scored.length ? Math.round(scored.reduce((a,b)=>a+b,0)/scored.length) : 100;
   $("score").innerHTML = `${score}<small> / 100 técnica</small>`; $("score").hidden = !wasCam || !scored.length;
 
-  const CL = coachLines(); const outI = Math.floor(Math.random()*CL.out.length); const msgs = [CL.out[outI], Lx.done], mclips = ["out"+(outI+1), "done"];
+  /* qué tanto se logró: decide si el coach felicita o anima. Con 0 nunca dice "lo lograste". */
+  const doneOf = st => timedEx(st.ex) ? Math.floor(st.holdSec) : st.good;
+  const ratio = routine ? results.filter(st => st.done).length / queue.length
+                        : (() => { const st = results[0] || step; return st ? Math.min(1, doneOf(st) / st.goal) : 0; })();
+  const anyDone = results.some(st => doneOf(st) > 0) || (G && wasCam && results.some(st => st.people && st.people.some(ps => ps.good > 0 || ps.holdSec >= 1)));
+  const celebrate = ratio >= 1 && (!wasCam || !scored.length || score >= 50);
+  const CL = coachLines(); const outI = Math.floor(Math.random()*CL.out.length);
+  const msgs = celebrate ? [CL.out[outI], Lx.done] : [], mclips = celebrate ? ["out"+(outI+1), "done"] : [];
   const add = (t, c) => { msgs.push(t); mclips.push(c || null); };
   if (routine){
     const completed = results.filter(st => st.done).length;
-    if (completed >= queue.length) add(Sx.routine(queue.length), "s_routine"); else add(Sx.routinePart(completed, queue.length), "s_routinePart");
+    if (completed >= queue.length) add(Sx.routine(queue.length), "s_routine");
+    else if (completed > 0 || anyDone) add(Sx.routinePart(completed, queue.length), "s_routinePart");
+    else add(Sx.zero, "s_zero");
   } else {
     const st = results[0] || step, done = timedEx(st.ex) ? Math.floor(st.holdSec) : st.good;
     if (done >= st.goal) add(timedEx(st.ex) ? Sx.doneSecs(st.goal) : Sx.doneReps(st.goal), timedEx(st.ex) ? "s_doneSecs" : "s_doneReps");
@@ -1657,7 +1666,7 @@ function finishSession(early){
     else add(Sx.zero, "s_zero");
   }
   if (G && wasCam){
-    msgs.length = 2; mclips.length = 2;
+    msgs.length = celebrate ? 2 : 0; mclips.length = msgs.length;
     const tot = G.people.map((p,i) => ({ p, reps: results.reduce((a,st) => a + (st.people && !timedEx(st.ex) ? st.people[i].good : 0), 0),
                                        secs: results.reduce((a,st) => a + (st.people && timedEx(st.ex) ? Math.floor(st.people[i].holdSec) : 0), 0),
                                        fin: results.reduce((a,st) => a + (st.people && st.people[i].doneAt ? st.people[i].doneAt : 1e12), 0) }));
@@ -1686,7 +1695,7 @@ function finishSession(early){
 
   $("sumTag").textContent = routine ? `Rutina · ${routine.name}` : `${(results[0]||step).ex.name} · sesión terminada`;
   const allDone = routine ? results.filter(s => s.done).length >= queue.length : (results[0]||step).done;
-  $("sumTitle").textContent = allDone ? "¡Lo lograste!" : (early ? "Sesión guardada" : "¡Buen trabajo!");
+  $("sumTitle").textContent = (allDone && celebrate) ? "¡Lo lograste!" : !anyDone ? "Hoy diste el primer paso" : (early ? "Sesión guardada" : "¡Buen esfuerzo!");
   $("sumMsg").textContent = msgs.join(" ") + " 💪";
   if (G && wasCam){
     $("results").hidden = false;
