@@ -879,8 +879,13 @@ let clipsBroken = false, clipQ = [], clipAudio = null, clipDoneCb = null;
 const PACK = {};
 function loadPack(c){ if (PACK[c] !== undefined) return; PACK[c] = null;
   const sc = document.createElement("script"); sc.src = CLIPS_DIR + c + ".js";
-  sc.onload = () => { const all = window.__LATIFIT_PACK || {}; if (all[c]) PACK[c] = all[c]; };
+  sc.onload = () => { const all = window.__LATIFIT_PACK || {}; if (all[c]) PACK[c] = all[c];
+    if (EXTRA_PACKS[c]){ const sx = document.createElement("script"); sx.src = CLIPS_DIR + EXTRA_PACKS[c] + ".js";
+      sx.onload = () => { const ex = (window.__LATIFIT_EXTRA || {})[c]; if (ex){ PACK[c] = Object.assign(PACK[c] || {}, ex); } };
+      document.head.appendChild(sx); } };
   document.head.appendChild(sc); }
+/* frases agregadas después: se cargan aparte para no tener que volver a subir el paquete grande */
+const EXTRA_PACKS = {rosa: "rosa2"};
 const useClips = () => $("lang").value === "es" && !clipsBroken;
 const COACH_TXT = {
   lati:{cheer:["¡Eso estuvo genial!","¡Qué fuerza tienes!","¡Uno menos, lo estás haciendo increíble!"], rest:"Descansa y respira. Prepárate para el siguiente ejercicio.", entry:"¡Vamos con {a}!"},
@@ -1654,7 +1659,7 @@ function seniorGate(go){
   document.body.appendChild(d);
   const close = () => d.remove();
   d.querySelector("#rosaOk").onclick = () => { try{ localStorage.setItem("latifit-rosa-ok","1"); }catch(e){} close(); go(); };
-  d.querySelector("#rosaNo").onclick = () => { close(); try{ ttsNow("Está bien. Primero consulta con tu médico, y aquí te espero.", () => {}); }catch(e){} };
+  d.querySelector("#rosaNo").onclick = () => { close(); try{ loadPack("rosa"); playSeq([{clip:"r_wait", text:"Está bien. Primero consulta con tu médico, y aquí te espero."}]); }catch(e){} };
   d.querySelector("#rosaOk").focus();
 }
 $("go").onclick = () => running ? finishSession(true) : (isSeniorSession() ? seniorGate(startSession) : startSession());
