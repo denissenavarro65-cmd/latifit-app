@@ -819,10 +819,23 @@ function renderCoaches(){
     if (COACH_IMG[c.id]){ b.querySelector("img").src = COACH_IMG[c.id]; b.querySelector("img").alt = "Coach " + c.name; }
     const n = document.createElement("b"); n.textContent = c.name; b.appendChild(n);
     b.disabled = running;
-    b.onclick = () => { if (running) return; coachId = c.id; try{ localStorage.setItem("latifit-coach", c.id); }catch(e){} renderCoaches(); };
+    b.onclick = () => { if (running) return; coachId = c.id; try{ localStorage.setItem("latifit-coach", c.id); }catch(e){} renderCoaches(); presentCoach(); };
     box.appendChild(b);
   }
   $("coachTag").textContent = "Coach " + C().name + ": " + C().tag.toLowerCase() + (coachId === "lati" ? "." : coachId === "rosa" ? ". Ella misma te muestra cada ejercicio." : ". Los ejercicios los demuestra Lati.");
+}
+/* Presentación del coach al tocar su tarjeta: video de bienvenida + su voz; luego vuelve al ejercicio */
+let presentTok = 0;
+function presentCoach(){
+  const tok = ++presentTok, id = coachId;
+  cancelAnimationFrame(demoRAF);
+  const t0 = performance.now();
+  const glow = now => { if (running || tok !== presentTok) return; drawCoach(now - t0, "Coach " + C().name); requestAnimationFrame(glow); };
+  requestAnimationFrame(glow);
+  showVid("welcome_" + id); $("badgeText").textContent = "Te presento a tu coach · " + C().name;
+  const back = () => { if (tok !== presentTok || running) return; presentTok++; $("badgeText").textContent = "Mini video · forma correcta"; runDemo(); };
+  const go = () => { if (tok !== presentTok || running) return; speakHype(coachLines().in, back); };
+  let tries = 0; const wait = () => { if (PACK[id] === null && tries++ < 15) setTimeout(wait, 200); else go(); }; wait();
 }
 function drawCoach(t, label){
   ctx.fillStyle = "#0d1715"; ctx.fillRect(0,0,W,H);
