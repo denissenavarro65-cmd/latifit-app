@@ -918,7 +918,7 @@ function nextClip(){
   if (!it){ clipAudio = null; const cb = clipDoneCb; clipDoneCb = null; cb && cb(); return; }
   if (it.cue && running) setCue(it.cue);
   if (!it.clip){ clipAudio = {tts:true}; ttsNow(it.text, () => { clipAudio = null; nextClip(); }); return; }
-  const pk = PACK[coachId], a = new Audio((pk && pk[it.clip]) || (CLIPS_DIR + coachId + "/" + it.clip + ".mp3")); clipAudio = a;
+  const pk = PACK[coachId], a = new Audio((pk && pk[it.clip]) || (CLIPS_DIR + coachId + "/" + it.clip + ".mp3")); clipAudio = a; a._num = /^n\d+$/.test(it.clip);
   a.onended = () => { clipAudio = null; nextClip(); };
   a.onerror = () => { clipAudio = null; if (it.text){ clipAudio = {tts:true}; ttsNow(it.text, () => { clipAudio = null; nextClip(); }); } else nextClip(); };
   a.play().catch(() => a.onerror());
@@ -955,9 +955,9 @@ function speakHype(lines, onDone){
   logLine("🔊 " + lines.join(" "), "g");
   setTimeout(done, lines.join(" ").length * 80 + 2500);
 }
-function speakSummary(lines, clips){
+function speakSummary(lines, clips, wait){
   if (clips && useClips()){
-    playSeq(lines.map((t,i) => ({clip: clips[i] || null, text:t})));
+    playSeq(lines.map((t,i) => ({clip: clips[i] || null, text:t})), {urgent: !wait});
     logLine("🔊 " + lines.join(" "), "g"); return;
   }
   try{
@@ -1338,13 +1338,21 @@ function updateStats(){
 function goodRep(st){
   st.good++; st.lastAct = performance.now(); updateStats();
   const Lx = L(), left = st.goal - st.good;
-  say(String(st.good), {urgent:true, kind:"g", clip: numClip(st.good)});
-  setTimeout(() => {
-    if (!running || step !== st) return;
-    if (left === 3) say(Lx.left(3), {urgent:true, kind:"g", clip:"left3"});
-    else if (left === 1) say(Lx.last, {urgent:true, kind:"g", clip:"last"});
-    else if (left > 0 && st.good % 3 === 0) say(Lx.nice[st.good % Lx.nice.length], {kind:"g", clip:"nice"+(st.good % Lx.nice.length + 1)});
-  }, 600);
+  /* el número y la frase van en una sola fila, una después de la otra, para que no se pisen */
+  let extra = null;
+  if (left === 3) extra = {text:Lx.left(3), clip:"left3"};
+  else if (left === 1) extra = {text:Lx.last, clip:"last"};
+  else if (left > 0 && st.good % 3 === 0) extra = {text:Lx.nice[st.good % Lx.nice.length], clip:"nice"+(st.good % Lx.nice.length + 1)};
+  if (useClips()){
+    const nc = numClip(st.good);
+    /* un número corta a otro número, pero nunca corta una frase a la mitad: espera a que termine */
+    const cutOk = !clipAudio || (clipAudio._num && clipAudio.currentTime > 1.0);
+    playSeq([nc ? {clip:nc, text:String(st.good)} : {text:String(st.good)}, extra], {urgent: cutOk});
+    lastSpeak = performance.now(); logLine(String(st.good), "g"); if (extra) logLine(extra.text, "g");
+  } else {
+    say(String(st.good), {urgent:true, kind:"g"});
+    if (extra){ try{ const u = new SpeechSynthesisUtterance(extra.text); const v = pickVoice(); if (v){ u.voice = v; u.lang = v.lang; } else u.lang = L().v[0]; speechSynthesis.speak(u); }catch(e){} logLine(extra.text, "g"); }
+  }
   setCue(Lx.nice[st.good % Lx.nice.length]);
   if (st.good >= st.goal){ st.done = true; setTimeout(() => stepFinished(), 800); }
 }
@@ -1424,13 +1432,9 @@ async function startSession(){
   }
   if (!running) return;
   // Bienvenida con mucha energía antes de empezar
-  const intro = coachLines().in;
-  $("big").hidden = true; $("badgeText").textContent = "Coach " + C().name;
-  const t0 = performance.now();
-  const glow = now => { if (!running || introDone) return; drawCoach(now - t0, "Coach " + C().name); requestAnimationFrame(glow); };
-  let introDone = false; requestAnimationFrame(glow);
-  showVid("welcome_" + coachId);
-  speakHype(intro, () => { introDone = true; if (running) startStep(); });
+  // La presentación del coach ya no va aquí: sale solo al tocar su tarjeta. Se empieza directo con el ejercicio.
+  presentTok++; stopClips();
+  startStep();
 }
 function startStep(){
   const q = queue[qi]; step = newStepState(q.ex, q.goal); phaseRest = false;
@@ -1533,7 +1537,7 @@ function restThenNext(){
   showVid(vidOf(next));
   if (useClips()){
     const ct = COACH_TXT[coachId], ci = Math.floor(Math.random()*3);
-    playSeq([{clip:"cheer"+(ci+1), text:ct.cheer[ci]}, {clip:"rest", text:ct.rest}, {clip:"ex_"+next.id, text:next.tip}]);
+    playSeq([{clip:"cheer"+(ci+1), text:ct.cheer[ci]}, {clip:"rest", text:ct.rest}, {clip:"ex_"+next.id, text:next.tip}], {urgent:false});
     logLine(ct.cheer[ci] + " " + ct.rest + " " + next.tip, "g");
   } else say(pickOne(L().cheerStep) + " " + L().rest, {urgent:true});
   $("big").hidden = false; $("stepinfo").textContent = `Siguiente: ${qi+2} / ${queue.length}`;
@@ -1560,9 +1564,9 @@ function lockControls(on){
   if (!on) renderAll();
   renderCoaches();
 }
-function endAll(showDemo=true){
+function endAll(showDemo=true, keepVoice=false){
   running = false; phaseRest = false; cancelAnimationFrame(loopRAF);
-  stopClips();
+  if (!keepVoice) stopClips();
   if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
   $("rec").hidden = true; $("go").textContent = "Empezar"; $("go").classList.remove("stop"); $("stepinfo").hidden = true;
   $("badgeText").textContent = "Mini video · forma correcta"; $("big").hidden = true; $("big").classList.remove("group");
@@ -1574,8 +1578,8 @@ function finishSession(early){
   if (step && !results.includes(step) && !phaseRest) results.push(step);
   const wasCam = mode === "cam" && !!stream, rec = recorder; recorder = null;
   const routine = queue.length > 1 ? ROUTINES.find(x => x.id===routineId) : null;
-  endAll();
-  try{ speechSynthesis.cancel(); }catch(e){}
+  endAll(true, !early); /* al terminar normal, deja que acabe la última frase antes de los resultados */
+  if (early) try{ speechSynthesis.cancel(); }catch(e){}
   const Lx = L(), Sx = S(), low = t => t ? t.charAt(0).toLowerCase() + t.slice(1) : t;
 
   // puntaje por paso
@@ -1647,7 +1651,7 @@ function finishSession(early){
   $("summary").hidden = false;
   lastClips = mclips;
   cancelAnimationFrame(demoRAF); showVid("celebrate_" + coachId);
-  setTimeout(() => speakSummary(msgs, lastClips), 500);
+  setTimeout(() => speakSummary(msgs, lastClips, true), 500);
 
   if (wasCam && rec && rec.state !== "inactive"){
     rec.onstop = () => {
