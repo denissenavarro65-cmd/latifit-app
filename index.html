@@ -63,6 +63,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--teal);outline-
 .stage{position:relative;background:var(--stage);border-radius:18px;overflow:hidden;aspect-ratio:4/3;max-width:100%}
 .stage canvas{width:100%;height:100%;display:block}
 .stage video.demo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#0d1715}
+.stage video.demo.pip{inset:auto 10px 10px auto;width:26%;height:auto;aspect-ratio:9/16;object-fit:cover;border-radius:12px;border:2px solid rgba(255,255,255,.8);box-shadow:0 6px 20px rgba(0,0,0,.4);z-index:2}
 .badge{position:absolute;top:14px;left:14px;font:600 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;
   background:rgba(0,0,0,.55);color:#fff;padding:6px 10px;border-radius:999px;display:flex;align-items:center;gap:8px;max-width:calc(100% - 28px)}
 .badge i{width:8px;height:8px;border-radius:50%;background:#ff3b30;display:inline-block;flex:none}
@@ -1432,8 +1433,11 @@ async function startSession(){
         : "No pude abrir la cámara (" + n + ").";
       $("cue").innerHTML = '<span class="err">Cámara:</span> ' + why + ' Mientras, puedes usar el modo “Sigue al coach”.'; endAll(false); return; }
     video = document.createElement("video"); video.srcObject = stream; video.muted = true; video.playsInline = true; await video.play();
-    try { await ensureLandmarker(G ? G.people.length : 1); }
-    catch(e){ $("cue").innerHTML = '<span class="err">No se pudo cargar el detector.</span> Revisa tu conexión a internet y vuelve a intentar.'; endAll(false); return; }
+    /* la cámara se ve enseguida, mientras se termina de cargar el detector */
+    let prevOn = true; const prev = () => { if (!prevOn || !running) return; drawCamFrame(); requestAnimationFrame(prev); };
+    hideVid(); requestAnimationFrame(prev);
+    try { await ensureLandmarker(G ? G.people.length : 1); prevOn = false; }
+    catch(e){ prevOn = false; $("cue").innerHTML = '<span class="err">No se pudo cargar el detector.</span> Revisa tu conexión a internet y vuelve a intentar.'; endAll(false); return; }
     chunks = [];
     try{
       const mime = ["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm","video/mp4"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
@@ -1459,13 +1463,15 @@ function startStep(){
   $("badgeText").textContent = (useCam ? (G ? `Grabando · ${G.people.length} personas · coach ` : "Grabando · coach ") : "Sin cámara · coach ") + C().name + (coachId !== "lati" ? " · demuestra Lati" : "");
   $("cue").innerHTML = "<strong></strong>"; $("cue").querySelector("strong").textContent = q.ex.name; $("cue").append(q.ex.tip);
   cancelAnimationFrame(loopRAF);
-  const st0 = step, begin = () => { if (!running || step !== st0) return; cancelAnimationFrame(loopRAF); if (useCam) hideVid(); else showVid(vidOf(q.ex)); useCam ? camLoop(st0) : followLoop(st0); };
+  const st0 = step, begin = () => { if (!running || step !== st0) return; cancelAnimationFrame(loopRAF); $("vid").classList.remove("pip"); if (useCam) hideVid(); else showVid(vidOf(q.ex)); useCam ? camLoop(st0) : followLoop(st0); };
+  /* con cámara: te ves tú en grande y el video del ejercicio en una esquina mientras el coach explica */
+  $("vid").classList.toggle("pip", !!useCam);
   showVid(vidOf(q.ex));
   if (qi === 0 && useClips()){
     // el coach explica el ejercicio mientras se ve la demostración
     const t0 = performance.now(); let started = false;
     const go = () => { if (started) return; started = true; say(L().go, {urgent:true, clip:"go"}); begin(); };
-    const demo = now => { if (started || !running || step !== st0) return; drawGuide(q.ex, ((now-t0)/(q.ex.rep||2600)) % 1 < .5 ? easeInOut((((now-t0)/(q.ex.rep||2600)) % 1)*2) : easeInOut(2-(((now-t0)/(q.ex.rep||2600)) % 1)*2), {label:"Mira y escucha", sub:q.ex.name}); loopRAF = requestAnimationFrame(demo); };
+    const demo = now => { if (started || !running || step !== st0) return; if (useCam){ drawCamFrame(); loopRAF = requestAnimationFrame(demo); return; } drawGuide(q.ex, ((now-t0)/(q.ex.rep||2600)) % 1 < .5 ? easeInOut((((now-t0)/(q.ex.rep||2600)) % 1)*2) : easeInOut(2-(((now-t0)/(q.ex.rep||2600)) % 1)*2), {label:"Mira y escucha", sub:q.ex.name}); loopRAF = requestAnimationFrame(demo); };
     loopRAF = requestAnimationFrame(demo);
     playSeq([{clip:"ex_"+q.ex.id, text:q.ex.tip}], {onDone:go}); setTimeout(go, 30000);
     logLine("🔊 " + q.ex.tip, "g");
@@ -1474,6 +1480,7 @@ function startStep(){
   if (qi > 0) say(L().go, {urgent:true, clip:"go"});
   begin();
 }
+function drawCamFrame(){ if (!video) return; ctx.save(); ctx.translate(W,0); ctx.scale(-1,1); try{ ctx.drawImage(video,0,0,W,H); }catch(e){} ctx.restore(); }
 function camLoop(st){
   let lastT = -1, lastFrame = performance.now(); st.lastAct = performance.now(); st.nudges = 0;
   const lostWarn = t => { if (t - st.farWarned > 5000){ st.farWarned = t; say(L().far, {kind:"b", clip:"far"}); setCue(L().far); } };
@@ -1579,6 +1586,7 @@ function lockControls(on){
 function endAll(showDemo=true, keepVoice=false){
   running = false; phaseRest = false; cancelAnimationFrame(loopRAF);
   if (!keepVoice) stopClips();
+  $("vid").classList.remove("pip");
   if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
   $("rec").hidden = true; $("go").textContent = "Empezar"; $("go").classList.remove("stop"); $("stepinfo").hidden = true;
   $("badgeText").textContent = "Mini video · forma correcta"; $("big").hidden = true; $("big").classList.remove("group");
