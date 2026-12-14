@@ -61,13 +61,18 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--teal);outline-
 .grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:18px}
 @media (max-width:860px){.grid{grid-template-columns:1fr}}
 .stage{position:relative;background:var(--stage);border-radius:18px;overflow:hidden;aspect-ratio:4/3;max-width:100%}
-.stage canvas{width:100%;height:100%;display:block}
+.stage canvas{width:100%;height:100%;display:block;object-fit:contain}
+.stage.portrait{aspect-ratio:3/4}
+.fsbtn{position:absolute;top:10px;right:10px;z-index:5;border:0;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font:700 13px var(--body);padding:8px 12px;cursor:pointer}
+.stage.full{position:fixed;inset:0;z-index:1000;width:100vw;height:100vh;height:100dvh;max-width:none;aspect-ratio:auto!important;border-radius:0;background:#000}
+.stage.full .stepinfo{top:54px}
+body.nofull-scroll{overflow:hidden}
 .stage video.demo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#0d1715}
 .stage video.demo.pip{inset:auto 10px 10px auto;width:26%;height:auto;aspect-ratio:9/16;object-fit:cover;border-radius:12px;border:2px solid rgba(255,255,255,.8);box-shadow:0 6px 20px rgba(0,0,0,.4);z-index:2}
 .badge{position:absolute;top:14px;left:14px;font:600 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;
   background:rgba(0,0,0,.55);color:#fff;padding:6px 10px;border-radius:999px;display:flex;align-items:center;gap:8px;max-width:calc(100% - 28px)}
 .badge i{width:8px;height:8px;border-radius:50%;background:#ff3b30;display:inline-block;flex:none}
-.stepinfo{position:absolute;top:14px;right:14px;font:600 12px var(--mono);background:rgba(0,0,0,.55);color:#fff;padding:6px 10px;border-radius:999px}
+.stepinfo{position:absolute;top:54px;right:14px;font:600 12px var(--mono);background:rgba(0,0,0,.55);color:#fff;padding:6px 10px;border-radius:999px}
 .bigcount{position:absolute;right:18px;bottom:8px;font:800 clamp(64px,12vw,128px)/1 var(--display);color:#fff;text-shadow:0 4px 24px rgba(0,0,0,.5);font-variant-numeric:tabular-nums}
 .bigcount small{font-size:.32em;opacity:.7}
 .bigcount.group{top:14px;bottom:auto;right:14px;font-size:clamp(18px,2.8vw,30px);display:flex;flex-direction:column;gap:4px;align-items:flex-end}
@@ -259,6 +264,7 @@ a.dl{display:inline-block;margin-top:10px;font:600 15px var(--body);color:var(--
       <video id="vid" class="demo" muted playsinline loop hidden></video>
       <div class="badge"><i hidden id="rec"></i><span id="badgeText">Mini video · forma correcta</span></div>
       <div class="stepinfo" id="stepinfo" hidden></div>
+      <button class="fsbtn" id="fsBtn" aria-label="Ampliar a pantalla completa">⛶ Ampliar</button>
       <div class="cue" id="cue"></div>
       <div class="bigcount" id="big" hidden></div>
     </div>
@@ -402,7 +408,7 @@ a.dl{display:inline-block;margin-top:10px;font:600 15px var(--body);color:var(--
 let PoseLandmarker, FilesetResolver;
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
-const W = cv.width, H = cv.height;
+let W = cv.width, H = cv.height;
 
 /* ================= Zonas ================= */
 const ZONES = [
@@ -1314,7 +1320,7 @@ function groupFrame(st, t, dt){
   ppl.forEach((p,i) => {
     const ps = st.people[i], c = asg[i];
     if (!c){ if (!ps.done && t - p.seen > 6000 && t - (p.farT || 0) > 12000){ p.farT = t; gSay(`${p.name}, no te veo. Vuelve a tu lugar.`, true, "g_lost"); } return; }
-    const lm = c.lm, Pt = k => ({ x:(1-lm[k].x)*W, y:lm[k].y*H, v:lm[k].visibility ?? 1 });
+    const lm = c.lm, Pt = k => ({ x:camX(lm[k].x), y:camY(lm[k].y), v:lm[k].visibility ?? 1 });
     const m = measure(st.exG, lm, Pt);
     const visible = m.need.every(k => (lm[k].visibility ?? 1) > 0.5);
     if (visible && !ps.done) processPoseG(i, ps, m, dt);
@@ -1323,7 +1329,7 @@ function groupFrame(st, t, dt){
   if (st.firstDoneAt && !st.done && t - st.firstDoneAt > 25000){ st.done = true; gSay("¡Tiempo! Muy bien, equipo.", true, "g_finish"); setTimeout(() => stepFinished(), 600); }
 }
 function drawSkel(lm, color, info){
-  const Pt = k => ({ x:(1-lm[k].x)*W, y:lm[k].y*H, v:lm[k].visibility ?? 1 });
+  const Pt = k => ({ x:camX(lm[k].x), y:camY(lm[k].y), v:lm[k].visibility ?? 1 });
   ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.strokeStyle = color;
   for (const [a,b] of BONES){ const pa = Pt(a), pb = Pt(b); if (pa.v < .4 || pb.v < .4) continue; ctx.beginPath(); ctx.moveTo(pa.x,pa.y); ctx.lineTo(pb.x,pb.y); ctx.stroke(); }
   if (!info) return;
@@ -1433,6 +1439,7 @@ async function startSession(){
         : "No pude abrir la cámara (" + n + ").";
       $("cue").innerHTML = '<span class="err">Cámara:</span> ' + why + ' Mientras, puedes usar el modo “Sigue al coach”.'; endAll(false); return; }
     video = document.createElement("video"); video.srcObject = stream; video.muted = true; video.playsInline = true; await video.play();
+    setStageShape(innerHeight > innerWidth && innerWidth <= 900);
     /* la cámara se ve enseguida, mientras se termina de cargar el detector */
     let prevOn = true; const prev = () => { if (!prevOn || !running) return; drawCamFrame(); requestAnimationFrame(prev); };
     hideVid(); requestAnimationFrame(prev);
@@ -1480,7 +1487,32 @@ function startStep(){
   if (qi > 0) say(L().go, {urgent:true, clip:"go"});
   begin();
 }
-function drawCamFrame(){ if (!video) return; ctx.save(); ctx.translate(W,0); ctx.scale(-1,1); try{ ctx.drawImage(video,0,0,W,H); }catch(e){} ctx.restore(); }
+/* La cámara se dibuja recortada (sin estirar) para llenar el lienzo; los puntos del cuerpo usan el mismo recorte */
+let camCrop = {sx:0, sy:0, sw:1, sh:1, vw:1, vh:1};
+function updateCamCrop(){
+  const vw = (video && video.videoWidth) || W, vh = (video && video.videoHeight) || H, r = W / H;
+  if (vw / vh > r){ const sw = vh * r; camCrop = {sx:(vw - sw)/2, sy:0, sw, sh:vh, vw, vh}; }
+  else { const sh = vw / r; camCrop = {sx:0, sy:(vh - sh)/2, sw:vw, sh, vw, vh}; }
+}
+const camX = x => W - ((x * camCrop.vw - camCrop.sx) / camCrop.sw) * W;
+const camY = y => ((y * camCrop.vh - camCrop.sy) / camCrop.sh) * H;
+function drawCamFrame(){
+  if (!video) return;
+  if (video.videoWidth !== camCrop.vw || video.videoHeight !== camCrop.vh) updateCamCrop();
+  ctx.save(); ctx.translate(W,0); ctx.scale(-1,1);
+  try{ ctx.drawImage(video, camCrop.sx, camCrop.sy, camCrop.sw, camCrop.sh, 0, 0, W, H); }catch(e){}
+  ctx.restore();
+}
+/* En teléfono vertical el lienzo se vuelve vertical durante la cámara, para que no te veas pequeña */
+function setStageShape(portrait){
+  /* vertical: usa la forma de la cámara del teléfono (3:4 o 9:16) para no recortar ni aplastar */
+  const vw = video && video.videoWidth, vh = video && video.videoHeight;
+  const w = portrait ? 720 : 960, h = portrait ? (vh > vw ? Math.min(1280, Math.round(720 * vh / vw)) : 960) : 720;
+  if (cv.width !== w || cv.height !== h){ cv.width = w; cv.height = h; W = w; H = h; }
+  const stg = $("cv").closest(".stage");
+  stg.classList.toggle("portrait", portrait); stg.style.aspectRatio = portrait ? (w + "/" + h) : "";
+  updateCamCrop();
+}
 function camLoop(st){
   let lastT = -1, lastFrame = performance.now(); st.lastAct = performance.now(); st.nudges = 0;
   const lostWarn = t => { if (t - st.farWarned > 5000){ st.farWarned = t; say(L().far, {kind:"b", clip:"far"}); setCue(L().far); } };
@@ -1494,14 +1526,14 @@ function camLoop(st){
   const loop = () => {
     if (!running || step !== st || st.done && false) return;
     const t = performance.now(), dt = Math.min(0.2, (t - lastFrame)/1000); lastFrame = t;
-    ctx.save(); ctx.translate(W,0); ctx.scale(-1,1); ctx.drawImage(video,0,0,W,H); ctx.restore();
+    drawCamFrame();
     if (G){ if (video.currentTime !== lastT){ lastT = video.currentTime; groupFrame(st, t, dt); } for (const d of (G.draw || [])) drawSkel(...d); }
     else if (video.currentTime !== lastT){
       lastT = video.currentTime;
       const res = landmarker.detectForVideo(video, t);
       const lm = res.landmarks && res.landmarks[0];
       if (lm){
-        const Pt = i => ({ x:(1-lm[i].x)*W, y:lm[i].y*H, v:lm[i].visibility ?? 1 });
+        const Pt = i => ({ x:camX(lm[i].x), y:camY(lm[i].y), v:lm[i].visibility ?? 1 });
         const m = measure(st.ex, lm, Pt);
         const visible = m.need.every(i => (lm[i].visibility ?? 1) > 0.5);
         $("sAng").textContent = Math.round(m.a) + "°";
@@ -1587,6 +1619,7 @@ function endAll(showDemo=true, keepVoice=false){
   running = false; phaseRest = false; cancelAnimationFrame(loopRAF);
   if (!keepVoice) stopClips();
   $("vid").classList.remove("pip");
+  if (cv.width !== 960 || cv.height !== 720) setStageShape(false);
   if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
   $("rec").hidden = true; $("go").textContent = "Empezar"; $("go").classList.remove("stop"); $("stepinfo").hidden = true;
   $("badgeText").textContent = "Mini video · forma correcta"; $("big").hidden = true; $("big").classList.remove("group");
@@ -1746,6 +1779,19 @@ function setSpace(s){
   try{ localStorage.setItem("latifit-space", s); }catch(e){}
   if (s === "calm"){ try{ loadPack("sofi"); }catch(e){} renderCalm(); } else { stopSofi(); hideV2(); }
 }
+/* Pantalla completa: usa la de Chrome si se puede; si no (iPhone), la app ocupa toda la pantalla */
+function setFull(on){
+  const stg = $("cv").closest(".stage");
+  stg.classList.toggle("full", on); document.body.classList.toggle("nofull-scroll", on);
+  $("fsBtn").textContent = on ? "✕ Cerrar" : "⛶ Ampliar";
+  $("fsBtn").setAttribute("aria-label", on ? "Salir de pantalla completa" : "Ampliar a pantalla completa");
+  try{
+    if (on && stg.requestFullscreen && !document.fullscreenElement) stg.requestFullscreen().catch(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }catch(e){}
+}
+$("fsBtn").onclick = () => setFull(!$("cv").closest(".stage").classList.contains("full"));
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && $("cv").closest(".stage").classList.contains("full")) setFull(false); });
 $("spTrain").onclick = () => setSpace("train");
 $("spCalm").onclick = () => setSpace("calm");
 $("spRosa").onclick = () => setSpace("rosa");
