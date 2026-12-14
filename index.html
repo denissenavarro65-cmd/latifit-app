@@ -1031,7 +1031,7 @@ function showVid(name, loop=true){
   const v = $("vid"); if (!v || vidBad.has(name)) return hideVid();
   const src = VIDS_DIR + name + ".mp4";
   v.loop = loop; v.onerror = () => { vidBad.add(name); hideVid(); };
-  if (!v.src.endsWith(src)){ v.src = src; }
+  if (!v.src.endsWith(src)){ v.style.opacity = 0; v.onloadeddata = () => { v.style.opacity = 1; }; v.src = src; }
   v.hidden = false; v.play().catch(() => {});
 }
 function hideVid(){ const v = $("vid"); if (v){ v.hidden = true; try{ v.pause(); }catch(e){} } }
@@ -1111,6 +1111,15 @@ function renderAll(){
   $("cue").innerHTML = `<strong></strong>`; $("cue").querySelector("strong").textContent = ex.name; $("cue").append(ex.tip);
   $("go").disabled = view==="routines" && !r;
   runDemo(ex);
+  warmVids(r ? r.steps.map(st => EX.find(e => e.id === st[0])) : EX.filter(e => e.zone === zone && !e.soon));
+}
+/* Precarga en segundo plano los videos que se pueden elegir, para que salgan al instante */
+const vidWarm = new Set(); let warmQ = [], warmBusy = false;
+function warmVids(list){
+  for (const e of list){ if (!e) continue; const n = vidOf(e); if (!vidWarm.has(n) && !vidBad.has(n)){ vidWarm.add(n); warmQ.push(n); } }
+  const next = () => { const n = warmQ.shift(); if (!n){ warmBusy = false; return; } warmBusy = true;
+    fetch(VIDS_DIR + n + ".mp4", {priority:"low"}).then(r => r.blob()).catch(() => {}).finally(next); };
+  if (!warmBusy) next();
 }
 function setStatLabels(ex){
   const t = timedEx(ex);
