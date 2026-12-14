@@ -201,6 +201,17 @@ a.dl{display:inline-block;margin-top:10px;font:600 15px var(--body);color:var(--
 .clist li.done{text-decoration:line-through;opacity:.7}
 .cdone{background:var(--calmSoft);border-radius:14px;padding:12px 14px;font-size:15px}
 .cdone b{font:800 20px var(--display);display:block;margin-bottom:2px}
+/* ---- teléfono ---- */
+@media (max-width:640px){
+  .spaces{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;width:100%;overflow:visible}
+  .spaces button{white-space:normal;font-size:13px;line-height:1.2;padding:9px 4px;text-align:center}
+  .zones{flex-wrap:wrap;overflow:visible;gap:6px}
+  .zones button{font-size:13px;padding:7px 11px}
+  .exlist{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+  .exlist > *{flex:0 0 72%;scroll-snap-align:start}
+  .cue{left:10px;bottom:10px;max-width:62%;font-size:12px}
+  .cue strong{font-size:16px}
+}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -1401,6 +1412,7 @@ function processPose(st, m, dt){
 }
 
 async function startSession(){
+  try{ if (innerWidth <= 640) $("cv").closest(".stage").scrollIntoView({behavior:"smooth", block:"start"}); }catch(e){}
   running = true; results = []; qi = 0;
   G = gActive() ? { init:false, people: [...Array(groupN)].map((_,i) => ({ name: ($("gn"+i).value.trim() || "Persona " + (i+1)), color: GCOLORS[i], x:0, seen:0 })) } : null;
   const r = view==="routines" && routineId ? ROUTINES.find(x => x.id===routineId) : null;
