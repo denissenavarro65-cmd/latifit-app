@@ -997,6 +997,8 @@ const SEGS = [["toe2","an2",.85,1],["an2","kn2",1,1],["kn2","hip",1,1],["el2","s
               ["toe","an",.85,0],["an","kn",1,0],["kn","hip",1,0],["hip","sh",1.15,0],["sh","el",.8,0],["el","wr",.8,0]];
 function drawGuide(ex, d, opts={}){
   ctx.fillStyle = "#0d1715"; ctx.fillRect(0,0,W,H);
+  /* si hay video de demostración, el muñequito de palitos nunca se dibuja detrás (se asomaba al cambiar de video) */
+  { const v = $("vid"); if (v && !v.hidden && !v.classList.contains("pip")) return; }
   const A = ex.a, B = ex.b || ex.a;
   let minX=1e9,maxX=-1e9,minY=1e9;
   const grow = (x,y) => { minX=Math.min(minX,x); maxX=Math.max(maxX,x); minY=Math.min(minY,y); };
