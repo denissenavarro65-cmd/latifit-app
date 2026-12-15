@@ -893,7 +893,9 @@ function say(text, {urgent=false, kind="", pitch=1, rate=1.05, clip=null}={}){
   const now = performance.now();
   if (!urgent && (now - lastSpeak < 2200 || clipBusy())) return;
   lastSpeak = now;
-  if (clip && useClips()){ const ks = [].concat(clip), ts = ks.length > 1 ? [] : [text]; playSeq(ks.map((k,i) => ({clip:k, text: ks.length > 1 ? "" : text})), {urgent}); logLine(text, kind); return; }
+  if (clip && useClips()){ const ks = [].concat(clip).filter(Boolean), ts = ks.length > 1 ? [] : [text]; playSeq(ks.map((k,i) => ({clip:k, text: ks.length > 1 ? "" : text})), {urgent}); logLine(text, kind); return; }
+  /* con las voces reales activas nunca se usa la voz de robot: si una frase no tiene grabación, solo se muestra */
+  if (useClips()){ logLine(text, kind); return; }
   try{
     if (urgent) speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
@@ -935,7 +937,7 @@ function nextClip(){
   const it = clipQ.shift();
   if (!it){ clipAudio = null; const cb = clipDoneCb; clipDoneCb = null; cb && cb(); return; }
   if (it.cue && running) setCue(it.cue);
-  if (!it.clip){ clipAudio = {tts:true}; ttsNow(it.text, () => { clipAudio = null; nextClip(); }); return; }
+  if (!it.clip){ if (useClips() || !it.text){ nextClip(); return; } clipAudio = {tts:true}; ttsNow(it.text, () => { clipAudio = null; nextClip(); }); return; }
   const pk = PACK[coachId], a = new Audio((pk && pk[it.clip]) || (CLIPS_DIR + coachId + "/" + it.clip + ".mp3")); clipAudio = a; a._num = /^n\d+$/.test(it.clip);
   a.onended = () => { clipAudio = null; nextClip(); };
   a.onerror = () => { clipAudio = null; if (it.text){ clipAudio = {tts:true}; ttsNow(it.text, () => { clipAudio = null; nextClip(); }); } else nextClip(); };
@@ -1687,7 +1689,7 @@ function finishSession(early){
     // el consejo más útil: el ejercicio con más repeticiones a medias o correcciones
     const worst = [...results].filter(st => !voiceOnly(st.ex)).sort((a,b) => (b.half + b.formWarn/8) - (a.half + a.formWarn/8))[0];
     const ck = (ex, w) => ex.cues && ex.cues[w] ? "c_" + ex.cues[w] : null;
-    if (worst && worst.half > 0) add(Sx.halfs(worst.half, low(cueText(worst.ex,"deeper"))), ck(worst.ex,"deeper") ? ["s_halfs", ck(worst.ex,"deeper")] : null);
+    if (worst && worst.half > 0) add(Sx.halfs(worst.half, low(cueText(worst.ex,"deeper"))), ck(worst.ex,"deeper") ? ["s_halfs", ck(worst.ex,"deeper")] : "s_halfs");
     else if (worst && timedEx(worst.ex) && worst.formWarn > 0) add(Sx.holdFix(worst.formWarn), "s_holdFix");
     else if (worst && worst.formWarn > 8 && cueText(worst.ex,"form")) add(Sx.formTip(low(cueText(worst.ex,"form"))), ["s_formTip", ck(worst.ex,"form")]);
     else if (results.some(st => st.good > 0 || st.holdSec > 1)) add(Sx.clean, "s_clean");
