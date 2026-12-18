@@ -61,7 +61,11 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--teal);outline-
 .grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr);gap:18px}
 @media (max-width:860px){.grid{grid-template-columns:1fr}}
 .stage{position:relative;background:var(--stage);border-radius:18px;overflow:hidden;aspect-ratio:4/3;max-width:100%}
-.stage canvas{width:100%;height:100%;display:block;object-fit:contain}
+.stage canvas{position:relative;width:100%;height:100%;display:block;object-fit:contain}
+/* la cámara se ve directa (sin retraso); el lienzo de encima solo dibuja el esqueleto */
+.stage video.livecam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);background:#000}
+.stage.full canvas{object-fit:cover}
+#replay{transform:scaleX(-1)}
 .stage.portrait{aspect-ratio:3/4}
 .fsbtn{position:absolute;top:10px;right:10px;z-index:5;border:0;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font:700 13px var(--body);padding:8px 12px;cursor:pointer}
 .stage.full{position:fixed;inset:0;z-index:1000;width:100vw;height:100vh;height:100dvh;max-width:none;aspect-ratio:auto!important;border-radius:0;background:#000}
@@ -260,6 +264,7 @@ a.dl{display:inline-block;margin-top:10px;font:600 15px var(--body);color:var(--
 
   <div class="grid">
     <div class="stage">
+      <video id="live" class="livecam" muted playsinline hidden></video>
       <canvas id="cv" width="960" height="720"></canvas>
       <video id="vid" class="demo" muted playsinline loop hidden></video>
       <div class="badge"><i hidden id="rec"></i><span id="badgeText">Mini video · forma correcta</span></div>
@@ -308,6 +313,9 @@ a.dl{display:inline-block;margin-top:10px;font:600 15px var(--body);color:var(--
             <option value="pt">Português</option>
             <option value="fr">Français</option>
           </select>
+        </label>
+        <label for="you">Tú eres
+          <select id="you"><option value="f">Mujer</option><option value="m">Hombre</option></select>
         </label>
         <label for="goal" id="goalWrap"><span id="goalLabel">Repeticiones</span>
           <select id="goal"></select>
@@ -1444,6 +1452,7 @@ async function startSession(){
       $("cue").innerHTML = '<span class="err">Cámara:</span> ' + why + ' Mientras, puedes usar el modo “Sigue al coach”.'; endAll(false); return; }
     video = document.createElement("video"); video.srcObject = stream; video.muted = true; video.playsInline = true; await video.play();
     setStageShape(innerHeight > innerWidth && innerWidth <= 900);
+    setLive(true);
     /* la cámara se ve enseguida, mientras se termina de cargar el detector */
     let prevOn = true; const prev = () => { if (!prevOn || !running) return; drawCamFrame(); requestAnimationFrame(prev); };
     hideVid(); requestAnimationFrame(prev);
@@ -1452,7 +1461,7 @@ async function startSession(){
     chunks = [];
     try{
       const mime = ["video/webm;codecs=vp9","video/webm;codecs=vp8","video/webm","video/mp4"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
-      recorder = new MediaRecorder(cv.captureStream(30), mime ? {mimeType:mime} : undefined);
+      recorder = new MediaRecorder(stream, mime ? {mimeType:mime} : undefined);
       recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
       recorder.start(500); $("rec").hidden = false;
     }catch{ recorder = null; }
@@ -1500,8 +1509,14 @@ function updateCamCrop(){
 }
 const camX = x => W - ((x * camCrop.vw - camCrop.sx) / camCrop.sw) * W;
 const camY = y => ((y * camCrop.vh - camCrop.sy) / camCrop.sh) * H;
+let liveOn = false;
+function setLive(on){
+  const lv = $("live"); liveOn = !!(on && stream);
+  try{ if (liveOn){ lv.srcObject = stream; lv.hidden = false; lv.play().catch(() => {}); } else { lv.pause(); lv.srcObject = null; lv.hidden = true; } }catch(e){ liveOn = false; }
+}
 function drawCamFrame(){
   if (!video) return;
+  if (liveOn){ if (video.videoWidth !== camCrop.vw || video.videoHeight !== camCrop.vh) updateCamCrop(); ctx.clearRect(0, 0, W, H); return; }
   if (video.videoWidth !== camCrop.vw || video.videoHeight !== camCrop.vh) updateCamCrop();
   ctx.save(); ctx.translate(W,0); ctx.scale(-1,1);
   try{ ctx.drawImage(video, camCrop.sx, camCrop.sy, camCrop.sw, camCrop.sh, 0, 0, W, H); }catch(e){}
@@ -1518,7 +1533,7 @@ function setStageShape(portrait){
   updateCamCrop();
 }
 function camLoop(st){
-  let lastT = -1, lastFrame = performance.now(); st.lastAct = performance.now(); st.nudges = 0;
+  let lastT = -1, lastFrame = performance.now(), lastDet = 0, skel = null; st.lastAct = performance.now(); st.nudges = 0;
   const lostWarn = t => { if (t - st.farWarned > 5000){ st.farWarned = t; say(L().far, {kind:"b", clip:"far"}); setCue(L().far); } };
   /* si pasan unos segundos sin contar nada, el coach vuelve a explicar en vez de quedarse callado */
   const nudge = t => {
@@ -1532,17 +1547,25 @@ function camLoop(st){
     const t = performance.now(), dt = Math.min(0.2, (t - lastFrame)/1000); lastFrame = t;
     drawCamFrame();
     if (G){ if (video.currentTime !== lastT){ lastT = video.currentTime; groupFrame(st, t, dt); } for (const d of (G.draw || [])) drawSkel(...d); }
-    else if (video.currentTime !== lastT){
-      lastT = video.currentTime;
-      const res = landmarker.detectForVideo(video, t);
-      const lm = res.landmarks && res.landmarks[0];
+    else {
+      /* el detector corre unas 15-20 veces por segundo, así el teléfono no se traba */
+      if (video.currentTime !== lastT && t - lastDet > 50){
+        lastT = video.currentTime; const ddt = Math.min(0.2, (t - (lastDet || t)) / 1000); lastDet = t;
+        const res = landmarker.detectForVideo(video, t);
+        const lm0 = res.landmarks && res.landmarks[0];
+        if (lm0){
+          const Pt0 = i => ({ x:camX(lm0[i].x), y:camY(lm0[i].y), v:lm0[i].visibility ?? 1 });
+          const m0 = measure(st.ex, lm0, Pt0);
+          const visible = m0.need.every(i => (lm0[i].visibility ?? 1) > 0.5);
+          $("sAng").textContent = Math.round(m0.a) + "°";
+          if (!visible) lostWarn(t);
+          else { if (!st.done) processPose(st, m0, ddt); nudge(t); }
+          skel = {lm:lm0, m:m0};
+        } else { skel = null; lostWarn(t); }
+      }
+      const lm = skel && skel.lm, m = skel && skel.m;
       if (lm){
         const Pt = i => ({ x:camX(lm[i].x), y:camY(lm[i].y), v:lm[i].visibility ?? 1 });
-        const m = measure(st.ex, lm, Pt);
-        const visible = m.need.every(i => (lm[i].visibility ?? 1) > 0.5);
-        $("sAng").textContent = Math.round(m.a) + "°";
-        if (!visible) lostWarn(t);
-        else { if (!st.done) processPose(st, m, dt); nudge(t); }
         // esqueleto
         const okc = "#4ad17f", badc = "#ff6a52", bad = !!(m.form || m.holdBad);
         ctx.lineWidth = 6; ctx.lineCap = "round";
@@ -1556,7 +1579,7 @@ function camLoop(st){
         ctx.strokeStyle = bad ? badc : (st.phase==="work" ? "#ffd166" : okc);
         ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(fp.x,fp.y,26,0,Math.PI*2); ctx.stroke();
         ctx.fillStyle = "#fff"; for (const i of m.need){ const p=Pt(i); if (p.v>.4){ ctx.beginPath(); ctx.arc(p.x,p.y,7,0,Math.PI*2); ctx.fill(); } }
-      } else lostWarn(t);
+      }
     }
     loopRAF = requestAnimationFrame(loop);
   };
@@ -1624,6 +1647,7 @@ function endAll(showDemo=true, keepVoice=false){
   if (!keepVoice) stopClips();
   $("vid").classList.remove("pip");
   if (cv.width !== 960 || cv.height !== 720) setStageShape(false);
+  setLive(false);
   if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
   $("rec").hidden = true; $("go").textContent = "Empezar"; $("go").classList.remove("stop"); $("stepinfo").hidden = true;
   $("badgeText").textContent = "Mini video · forma correcta"; $("big").hidden = true; $("big").classList.remove("group");
@@ -1744,7 +1768,7 @@ function seniorGate(go){
   d.style.cssText = "position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
   d.innerHTML = `<div style="background:var(--surface,#fff);color:var(--ink,#15211d);max-width:520px;width:100%;max-height:90vh;overflow:auto;border-radius:18px;padding:22px 22px 18px;font-size:17px;line-height:1.45;box-shadow:0 10px 40px rgba(0,0,0,.3)">
     <h2 style="margin:0 0 8px;font-size:22px">🌸 Antes de empezar con Rosa</h2>
-    <p style="margin:0 0 10px"><b>¿Tu médico te autorizó a hacer ejercicio?</b> Si no estás segura, consúltalo primero.</p>
+    <p style="margin:0 0 10px"><b>¿Tu médico te autorizó a hacer ejercicio?</b> Si no estás ${gx("segura")}, consúltalo primero.</p>
     <ul style="margin:0 0 10px;padding-left:20px">
       <li>Ten una silla firme sin ruedas, o la pared, al alcance de la mano.</li>
       <li>Usa zapatos cerrados que no resbalen y despeja el piso.</li>
@@ -1934,7 +1958,7 @@ function selectCalm(sel){
   $("cModeBox").hidden = isMed;
   calm.total = isMed ? medSecs(sel.med) : yogaSecs(sel.steps);
   $("cBar").style.width = "0%"; $("cTime").textContent = `Duración aproximada: ${Math.round(calm.total/60)} min`;
-  $("cHint").textContent = isMed ? "Usa audífonos si puedes. Busca un lugar tranquilo, siéntate o acuéstate cómoda o cómodo."
+  $("cHint").textContent = isMed ? "Usa audífonos si puedes. Busca un lugar tranquilo, siéntate o acuéstate " + gx("cómoda") + "."
     : "Pon tu colchoneta. En modo cámara, ponte a 2 o 3 metros para que se vea todo tu cuerpo; Sofi revisa tu postura mientras la sostienes.";
   const ul = $("cList"); ul.innerHTML = "";
   if (!isMed) for (const [id, n] of sel.steps){ const li = document.createElement("li"); li.textContent = `${poseById[id].name} · ${n} s`; ul.appendChild(li); }
@@ -2186,6 +2210,38 @@ function drawCalm(now){
   }
   if (calm.on){ const frac = Math.min(1, t / Math.max(1, calm.total)); $("cBar").style.width = (frac*100).toFixed(1) + "%"; $("cTime").textContent = `${mmss(t)} de ~${mmss(calm.total)}`; }
 }
+/* ---- Tú eres: mujer u hombre. Cambia los textos que te hablan a ti (sentada/sentado, segura/seguro…) ---- */
+let youAre = "f"; try{ youAre = localStorage.getItem("latifit-you") || "f"; }catch(e){}
+const GW = [["sentada","sentado"],["Sentada","Sentado"],["acostada","acostado"],["segura","seguro"],["dormida","dormido"],["cómoda","cómodo"],["amigas","amigos"]];
+function gx(t){ if (youAre !== "m" || !t) return t; for (const [f,m] of GW) t = t.replace(new RegExp("\\b" + f + "\\b", "g"), m); return t; }
+const KEEP_FEM = /^(Torsión sentada)$/;
+function applyGender(){
+  for (const e of EX){ e._g = e._g || {name:e.name, uses:e.uses, tip:e.tip}; e.name = gx(e._g.name); e.uses = gx(e._g.uses); e.tip = gx(e._g.tip); }
+  for (const r of ROUTINES){ r._g = r._g || r.name; r.name = gx(r._g); }
+  for (const r of CALMA.routines){ r._g = r._g || r.desc; r.desc = gx(r._g); }
+  for (const m of CALMA.meds){ m._g = m._g || m.desc; m.desc = gx(m._g); }
+  $("you").value = youAre;
+}
+function setYou(v){ youAre = v === "m" ? "m" : "f"; try{ localStorage.setItem("latifit-you", youAre); }catch(e){} applyGender(); renderAll(); renderCalm(); }
+$("you").onchange = e => setYou(e.target.value);
+applyGender();
+/* la primera vez, la app pregunta */
+(function askYou(){
+  let asked = null; try{ asked = localStorage.getItem("latifit-you"); }catch(e){}
+  if (asked) return;
+  const d = document.createElement("div");
+  d.setAttribute("role","dialog"); d.setAttribute("aria-modal","true"); d.setAttribute("aria-label","¿Cómo te hablamos?");
+  d.style.cssText = "position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px";
+  d.innerHTML = `<div style="background:var(--surface,#fff);color:var(--ink,#15211d);max-width:420px;width:100%;border-radius:18px;padding:22px;font-size:17px;line-height:1.45;box-shadow:0 20px 60px rgba(0,0,0,.3)">
+    <h2 style="margin:0 0 6px;font-size:22px">¡Bienvenida y bienvenido a Latifit!</h2>
+    <p style="margin:0 0 14px">Para hablarte bien, ¿eres mujer u hombre? Lo puedes cambiar después en "Tú eres".</p>
+    <div style="display:flex;gap:10px">
+      <button data-v="f" style="flex:1;padding:14px;border-radius:12px;border:0;background:var(--teal,#0f8b7a);color:#fff;font-size:17px;font-weight:700;cursor:pointer">Mujer</button>
+      <button data-v="m" style="flex:1;padding:14px;border-radius:12px;border:0;background:var(--teal,#0f8b7a);color:#fff;font-size:17px;font-weight:700;cursor:pointer">Hombre</button>
+    </div></div>`;
+  d.querySelectorAll("button").forEach(b => b.onclick = () => { setYou(b.dataset.v); d.remove(); });
+  document.body.appendChild(d);
+})();
 requestAnimationFrame(drawCalm);
 renderCalm();
 try{ const sp = localStorage.getItem("latifit-space"); if (sp === "calm" || sp === "rosa") setSpace(sp); }catch(e){}
