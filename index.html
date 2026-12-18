@@ -314,6 +314,9 @@ a.dl{display:inline-block;margin-top:10px;font:600 15px var(--body);color:var(--
             <option value="fr">Français</option>
           </select>
         </label>
+        <label for="talk">El coach
+          <select id="talk"><option value="full">Te anima</option><option value="count">Solo cuenta</option></select>
+        </label>
         <label for="you">Tú eres
           <select id="you"><option value="f">Mujer</option><option value="m">Hombre</option></select>
         </label>
@@ -927,6 +930,9 @@ function loadPack(c){ if (PACK[c] !== undefined) return; PACK[c] = null;
   document.head.appendChild(sc); }
 /* frases agregadas después: se cargan aparte para no tener que volver a subir el paquete grande */
 const EXTRA_PACKS = {rosa: "rosa2"};
+/* "Te anima" (explica, felicita y anima) o "Solo cuenta" (solo números y lo indispensable, para ir más rápido) */
+let coachTalk = "full"; try{ coachTalk = localStorage.getItem("latifit-talk") || "full"; }catch(e){}
+const chatty = () => coachTalk !== "count";
 const useClips = () => $("lang").value === "es" && !clipsBroken;
 const COACH_TXT = {
   lati:{cheer:["¡Eso estuvo genial!","¡Qué fuerza tienes!","¡Uno menos, lo estás haciendo increíble!"], rest:"Descansa y respira. Prepárate para el siguiente ejercicio.", entry:"¡Vamos con {a}!"},
@@ -984,6 +990,11 @@ function speakHype(lines, onDone){
   setTimeout(done, lines.join(" ").length * 80 + 2500);
 }
 function speakSummary(lines, clips, wait){
+  if (wait && !chatty() && clips){
+    /* solo cuenta: al final dice solo cuánto hiciste y el puntaje */
+    const keep = lines.map((t,i) => [t, clips[i]]).filter(([t,c]) => /^s_(doneReps|doneSecs|partial|routine|routinePart|zero|score)/.test([].concat(c)[0] || ""));
+    lines = keep.map(x => x[0]); clips = keep.map(x => [].concat(x[1])[0]);
+  }
   if (clips && useClips()){
     playSeq(lines.map((t,i) => ({clip: clips[i] || null, text:t})), {urgent: !wait});
     logLine("🔊 " + lines.join(" "), "g"); return;
@@ -1370,7 +1381,8 @@ function goodRep(st){
   const Lx = L(), left = st.goal - st.good;
   /* el número y la frase van en una sola fila, una después de la otra, para que no se pisen */
   let extra = null;
-  if (left === 3) extra = {text:Lx.left(3), clip:"left3"};
+  if (!chatty()) extra = null;
+  else if (left === 3) extra = {text:Lx.left(3), clip:"left3"};
   else if (left === 1) extra = {text:Lx.last, clip:"last"};
   else if (left > 0 && st.good % 3 === 0) extra = {text:Lx.nice[st.good % Lx.nice.length], clip:"nice"+(st.good % Lx.nice.length + 1)};
   if (useClips()){
@@ -1394,7 +1406,7 @@ function tickSeconds(st, dt){
     st.lastSec = s; const left = st.goal - s;
     if (left === 10 || left === 5) say(Lx.secsLeft(left), {urgent:true, kind:"g", clip:"secs"+left});
     else if (s % 5 === 0 && left > 0) say(String(s), {urgent:true, kind:"g", clip: numClip(s)});
-    else if (s % 12 === 0) say(st.ex.type==="stretch" ? Lx.breathe : Lx.keep, {kind:"g", clip: st.ex.type==="stretch" ? "breathe" : "keep"});
+    else if (s % 12 === 0 && chatty()) say(st.ex.type==="stretch" ? Lx.breathe : Lx.keep, {kind:"g", clip: st.ex.type==="stretch" ? "breathe" : "keep"});
   }
   updateStats();
   if (st.holdSec >= st.goal && !st.done){ st.done = true; setTimeout(() => stepFinished(), 300); }
@@ -1487,7 +1499,7 @@ function startStep(){
   /* con cámara: te ves tú en grande y el video del ejercicio en una esquina mientras el coach explica */
   $("vid").classList.toggle("pip", !!useCam);
   showVid(vidOf(q.ex));
-  if (qi === 0 && useClips()){
+  if (qi === 0 && useClips() && chatty()){
     // el coach explica el ejercicio mientras se ve la demostración
     const t0 = performance.now(); let started = false;
     const go = () => { if (started) return; started = true; say(L().go, {urgent:true, clip:"go"}); begin(); };
@@ -1497,7 +1509,7 @@ function startStep(){
     logLine("🔊 " + q.ex.tip, "g");
     return;
   }
-  if (qi > 0) say(L().go, {urgent:true, clip:"go"});
+  if (qi > 0 || !chatty()) say(L().go, {urgent:true, clip:"go"});
   begin();
 }
 /* La cámara se dibuja recortada (sin estirar) para llenar el lienzo; los puntos del cuerpo usan el mismo recorte */
@@ -1539,7 +1551,7 @@ function camLoop(st){
   const nudge = t => {
     if (st.done || st.ex.type === "hold" || t - st.lastAct < 9000) return;
     st.lastAct = t; st.nudges++;
-    if (st.nudges % 2 === 1){ say(st.ex.tip, {urgent:true, kind:"b", clip:"ex_" + st.ex.id}); setCue("Haz el movimiento completo y que te vea de cuerpo entero."); }
+    if (st.nudges % 2 === 1 && chatty()){ say(st.ex.tip, {urgent:true, kind:"b", clip:"ex_" + st.ex.id}); setCue("Haz el movimiento completo y que te vea de cuerpo entero."); }
     else { say(L().down + "... " + L().up, {urgent:true, clip:["down","up"]}); }
   };
   const loop = () => {
@@ -1615,7 +1627,7 @@ function restThenNext(){
   showVid(vidOf(next));
   if (useClips()){
     const ct = COACH_TXT[coachId], ci = Math.floor(Math.random()*3);
-    playSeq([{clip:"cheer"+(ci+1), text:ct.cheer[ci]}, {clip:"rest", text:ct.rest}, {clip:"ex_"+next.id, text:next.tip}], {urgent:false});
+    playSeq(chatty() ? [{clip:"cheer"+(ci+1), text:ct.cheer[ci]}, {clip:"rest", text:ct.rest}, {clip:"ex_"+next.id, text:next.tip}] : [{clip:"rest", text:ct.rest}], {urgent:false});
     logLine(ct.cheer[ci] + " " + ct.rest + " " + next.tip, "g");
   } else say(pickOne(L().cheerStep) + " " + L().rest, {urgent:true});
   $("big").hidden = false; $("stepinfo").textContent = `Siguiente: ${qi+2} / ${queue.length}`;
@@ -2224,6 +2236,8 @@ function applyGender(){
 }
 function setYou(v){ youAre = v === "m" ? "m" : "f"; try{ localStorage.setItem("latifit-you", youAre); }catch(e){} applyGender(); renderAll(); renderCalm(); }
 $("you").onchange = e => setYou(e.target.value);
+$("talk").value = coachTalk;
+$("talk").onchange = e => { coachTalk = e.target.value; try{ localStorage.setItem("latifit-talk", coachTalk); }catch(e){} };
 applyGender();
 /* la primera vez, la app pregunta */
 (function askYou(){
