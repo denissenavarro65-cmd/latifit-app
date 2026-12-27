@@ -1913,6 +1913,9 @@ function showV2(name, pip){
   const v = $("vid2"); if (vidBad.has(name)){ hideV2(); return; }
   v.classList.toggle("pip", !!pip); $("cText").classList.toggle("withpip", !!pip);
   if (v.dataset.name !== name){ v.dataset.name = name; v.src = VIDS_DIR + name + ".mp4"; v.onerror = () => { vidBad.add(name); v.hidden = true; $("cText").classList.remove("withpip"); }; }
+  /* las posturas de yoga se ven una vez y se quedan en la postura final (sin volver a empezar de pie) */
+  v.loop = !name.startsWith("yoga_");
+  if (!v.loop && v.ended){ try{ v.currentTime = 0; }catch(e){} }
   v.hidden = false; v.play().catch(() => {});
 }
 function hideV2(){ const v = $("vid2"); v.hidden = true; $("cText").classList.remove("withpip"); try{ v.pause(); }catch(e){} }
